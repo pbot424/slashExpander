@@ -142,7 +142,6 @@
   }
 
   function closeInterface(restore) {
-    const context = pendingExpansion?.context || pickerContext;
     hideInterface();
     pendingExpansion = null;
     pickerContext = null;
