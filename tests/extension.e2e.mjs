@@ -886,6 +886,14 @@ try {
   const auroraId = storedAfterCreate.commands.find((command) => command.shortcut === "/aurora").id;
   const sigId = storedAfterCreate.commands.find((command) => command.shortcut === "/sig").id;
 
+  async function undoChange(message) {
+    // Storage updates before refresh replaces the previous move's Undo action.
+    await options.locator("#undo-action").waitFor({ state: "visible" });
+    await waitForValue(() => options.locator("#undo-message").textContent(), message);
+    await options.locator("#undo-action").click();
+    await options.locator("#undo-toast").waitFor({ state: "hidden", timeout: 5000 });
+  }
+
   await options.getByRole("button", { name: "Select" }).click();
   assert.equal(await options.locator("#bulk-actions").isVisible(), true);
   assert.equal(await options.getByRole("button", { name: "Select visible" }).count(), 0);
@@ -903,8 +911,7 @@ try {
     () => options.evaluate(() => SlashStore.getState().then((stored) => stored.commands.find((command) => command.shortcut === "/sig")?.sectionId)),
     workSectionId
   );
-  await options.locator("#undo-action").waitFor({ state: "visible" });
-  await options.locator("#undo-action").click();
+  await undoChange("Moved /sig to Work.");
   await waitForValue(
     () => options.evaluate(() => SlashStore.getState().then((stored) => stored.commands.find((command) => command.shortcut === "/sig")?.sectionId)),
     null
@@ -917,7 +924,7 @@ try {
     workSectionId
   );
   assert.equal(await options.locator("#bulk-selected-count").textContent(), "2");
-  await options.locator("#undo-action").click();
+  await undoChange("Moved /sig to Work.");
   await waitForValue(
     () => options.evaluate(() => SlashStore.getState().then((stored) => stored.commands.find((command) => command.shortcut === "/sig")?.sectionId)),
     null
@@ -932,7 +939,7 @@ try {
     const stored = await chrome.storage.local.get(["usageStats"]);
     return JSON.stringify(commandIds.map((id) => Object.prototype.hasOwnProperty.call(stored.usageStats || {}, id)));
   }, { commandIds: [sigId, auroraId] }), "[false,false]");
-  await options.locator("#undo-action").click();
+  await undoChange("Deleted 2 commands.");
   await waitForValue(() => options.locator("#library-count").textContent(), "3");
   assert.equal((await getSyncedState(options)).commands.find((command) => command.shortcut === "/aurora")?.sectionId, workSectionId);
   await options.getByRole("button", { name: "Done" }).click();
@@ -1199,7 +1206,7 @@ try {
     0
   );
   await waitForValue(() => options.locator("#library-count").textContent(), "1");
-  await options.locator("#undo-action").click();
+  await undoChange("Deleted Work and 1 command.");
   await waitForValue(
     () => options.evaluate(() => chrome.storage.sync.get(["sections"]).then((stored) => stored.sections.length)),
     1
