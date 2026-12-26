@@ -98,8 +98,14 @@ function monitor(page, label) {
   return page;
 }
 
+// GitHub Actions timestamps each line. Keep progress off the JSON output stream.
+function checkpoint(name) {
+  if (process.env.GITHUB_ACTIONS) console.error(`E2E — ${name}`);
+}
+
 let context;
 try {
+  checkpoint("launch Chromium");
   context = await chromium.launchPersistentContext(profile, {
     executablePath: chromiumPath,
     headless: true,
@@ -120,6 +126,7 @@ try {
   assert.equal(extensionManifest.version, sourceManifest.version);
   assert.deepEqual(extensionManifest.host_permissions, ["<all_urls>"]);
 
+  checkpoint("open fixture and extension pages");
   const page = monitor(await context.newPage(), "website");
   await page.goto(testUrl);
   assert.equal(await page.title(), "");
@@ -319,6 +326,7 @@ try {
   await options.locator("#manager-dashboard").waitFor({ state: "visible" });
   assert.deepEqual((await getSyncedState(options)).commands, []);
 
+  checkpoint("settings, storage and import");
   await options.getByRole("button", { name: "Settings" }).click();
   assert.equal(await options.getByRole("heading", { name: "Settings", exact: true }).count(), 1);
   assert.equal(await options.getByRole("heading", { name: "Expand when", exact: true }).count(), 1);
@@ -367,7 +375,7 @@ try {
     "local"
   );
   assert.equal(await options.locator("#storage-mode").inputValue(), "local");
-  assert.equal(await options.locator("#storage-usage-progress").getAttribute("max"), "10485760");
+  await waitForValue(() => options.locator("#storage-usage-progress").getAttribute("max"), "10485760");
   options.once("dialog", (dialog) => dialog.accept());
   await options.locator("#storage-mode").selectOption("sync");
   await waitForValue(
@@ -500,6 +508,7 @@ try {
     0
   );
 
+  checkpoint("popup and activation");
   const popup = monitor(await context.newPage(), "popup");
   await popup.setViewportSize({ width: 384, height: 320 });
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
@@ -550,6 +559,10 @@ try {
     assert.equal(await options.getByRole("button", { name: "Saved" }).isDisabled(), true);
   }
 
+  checkpoint("formula and fill-in builders");
+  // Keep the tab under test active. Chromium can throttle background frames
+  // while Playwright is checking that a click or drag target is stable.
+  await options.bringToFront();
   await options.locator("#create-command").click();
   await options.locator("#shortcut-name").fill("peoria");
   await options.locator("#expansion").fill("PEORIA {{date:today|unknown:1|format:MM/DD}}");
@@ -678,6 +691,8 @@ try {
   await popup.locator("#fill-in-form").getByRole("button", { name: "Insert command" }).click();
   assert.equal(await popup.locator("#quick-test").inputValue(), "Hello Popup, priority Normal.\nNotes: Popup notes\nDue: 08/21/2026\n Done. ");
 
+  checkpoint("website and insertion windows");
+  await page.bringToFront();
   await page.locator('#multiline').fill('/template');
   for (const key of [' ', 'Tab', 'Enter']) {
     await page.locator('#multiline').evaluate((target, key) => target.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, composed:true})), key);
@@ -755,6 +770,7 @@ try {
   assert.match(await popup.locator("#page-status-detail").textContent(), /Ctrl\+Shift\+Space opens the picker/u);
   await popup.screenshot({ path: screenshots.pageStatus });
 
+  await options.bringToFront();
   options.once("dialog", (dialog) => dialog.accept());
   await options.getByRole("button", { name: "Delete command" }).click();
   await waitForValue(() => options.locator("#library-count").textContent(), "0");
@@ -772,6 +788,8 @@ try {
   assert.equal(await selectionDraft.locator("#shortcut-name").inputValue(), "");
   await selectionDraft.close();
 
+  checkpoint("command library and bulk actions");
+  await options.bringToFront();
   await options.getByRole("button", { name: "New section" }).click();
   await options.locator("#section-name").fill("Work");
   await options.locator("#section-form").getByRole("button", { name: "Save" }).click();
@@ -959,6 +977,7 @@ try {
   await options.getByRole("button", { name: "Collapse Work section" }).evaluate((element) => element.blur());
   await options.screenshot({ path: screenshots.commands });
 
+  checkpoint("website, frame and subdomain expansion");
   await popup.reload();
   await popup.locator("#quick-test").waitFor({ state: "visible" });
   await options.locator("#manager-test").fill("/aurora");
@@ -968,6 +987,7 @@ try {
   await popup.locator("#quick-test").press("Space");
   assert.equal(await popup.locator("#quick-test").inputValue(), "Hi Aurora team — here’s the update for today. ");
 
+  await page.bringToFront();
   await page.locator("#plain").fill("/aurora");
   await page.locator("#plain").press("Space");
   assert.equal(await page.locator("#plain").inputValue(), "Hi Aurora team — here’s the update for today. ");
@@ -1031,6 +1051,8 @@ try {
     );
   }
 
+  checkpoint("trigger settings and usage");
+  await options.bringToFront();
   await options.getByRole("button", { name: "Settings" }).click();
   await options.screenshot({ path: screenshots.settings });
   assert.equal(await options.locator("#expand-space").isChecked(), true);
@@ -1196,6 +1218,7 @@ try {
   assert.equal(storedAfterSectionDelete.commands.find((command) => command.shortcut === "/aurora")?.sectionId, null);
   assert.equal(await options.getByRole("heading", { name: "General" }).count(), 1);
 
+  checkpoint("mobile layout");
   await options.setViewportSize({ width: 390, height: 844 });
   await options.goto(`chrome-extension://${extensionId}/options.html`);
   await options.locator("#manager-dashboard").waitFor({ state: "visible" });
@@ -1217,6 +1240,7 @@ try {
   await options.screenshot({ path: screenshots.settingsMobile, fullPage: true });
   await options.getByRole("button", { name: "Close settings" }).click();
 
+  checkpoint("quota, conflicts and reload");
   const actionPopup = monitor(await context.newPage(), "popup action");
   await actionPopup.goto(`chrome-extension://${extensionId}/popup.html`);
   const managerPromise = context.waitForEvent("page");
@@ -1357,6 +1381,7 @@ try {
   assert.equal(await page.locator("#plain").inputValue(), "/sig ");
 
   assert.deepEqual(consoleProblems, []);
+  checkpoint("complete");
   console.log(JSON.stringify({
     extensionId,
     environment: {
